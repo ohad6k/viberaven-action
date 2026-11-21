@@ -1,87 +1,58 @@
-name: 'VibeRaven Supabase launch check'
-description: 'Flags Supabase tables without RLS, open policies and leaked service role keys in AI-built repos.'
+name: 'VibeRaven Supabase Migration Check'
+description: 'Check Supabase migration PRs for lost updates and show the order that broke the rule.'
 author: 'ohad6k'
 branding:
-  icon: 'shield'
-  color: 'green'
+  icon: shield
+  color: green
 inputs:
-  version:
-    description: 'viberaven npm version to run'
-    default: '1.7.8'
-  fail-on-blockers:
-    description: 'Fail the job when the check finds a blocker (advice only by default)'
-    default: 'false'
   comment:
-    description: 'Comment the result on the pull request, or on the commit for a push'
+    description: 'Update one VibeRaven comment on same-repository pull requests.'
     default: 'true'
-  token:
-    description: 'Token used to comment'
-    default: ${{ github.token }}
+  block-on-broken:
+    description: 'Fail the job when the race reproduces a broken order.'
+    default: 'false'
+  proof:
+    description: 'Upload a public Proof Record for a holding reviewed race on a public same-repository pull request.'
+    default: 'false'
   sarif:
-    description: 'Upload findings to GitHub code scanning so they show on the changed lines (needs security-events: write; skipped quietly without it)'
-    default: 'true'
+    description: 'Upload located static findings to GitHub code scanning when permitted.'
+    default: 'false'
 outputs:
   exit-code:
-    description: '1 when blockers were found, 0 otherwise'
-    value: ${{ steps.check.outputs.code }}
+    description: 'Race result code. 1 for a reproduced broken order, 0 otherwise, independent of whether the job blocks.'
+    value: ${{ steps.scan.outputs.exit-code }}
+  sarif-raw:
+    description: 'Runner-local path to complete static findings in SARIF 2.1.0.'
+    value: ${{ steps.scan.outputs.sarif-raw }}
 runs:
-  using: 'composite'
+  using: composite
   steps:
-    - uses: actions/setup-node@v5
-      with:
-        node-version: 22
-        package-manager-cache: false
-    - id: check
-      shell: bash
-      env:
-        VR_VERSION: ${{ inputs.version }}
-        BASE_REF: ${{ github.base_ref }}
-      run: |
-        code=0
-        if [ -n "$BASE_REF" ]; then
-          git fetch --no-tags --depth=200 origin "$BASE_REF:refs/remotes/origin/$BASE_REF" >/dev/null 2>&1 || true
-          npx -y "viberaven@$VR_VERSION" check --base "origin/$BASE_REF" --markdown > viberaven-check.md || code=$?
-        else
-          { echo '<!-- viberaven-check -->'; echo '### VibeRaven launch check'; echo; echo '```text'; npx -y "viberaven@$VR_VERSION" check . || code=$?; echo '```'; } > viberaven-check.md 2>&1
-        fi
-        { echo; echo '<sub>Checked by [VibeRaven](https://github.com/ohad6k/VibeRaven) (open source). Fix a finding with your own coding agent at [viberaven.dev](https://viberaven.dev/try?utm_source=github-action).</sub>'; } >> viberaven-check.md
-        cat viberaven-check.md >> "$GITHUB_STEP_SUMMARY"
-        echo "code=$code" >> "$GITHUB_OUTPUT"
-    - if: inputs.comment == 'true'
-      shell: bash
-      env:
-        GH_TOKEN: ${{ inputs.token }}
-        PR: ${{ github.event.pull_request.number }}
-        HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
-      run: |
-        if [ -n "$PR" ]; then
-          [ "$HEAD_REPO" = "$GITHUB_REPOSITORY" ] || exit 0
-          author=$(gh api graphql -f 'query={ viewer { login } }' --jq '.data.viewer.login | select(type == "string" and length > 0) | @json')
-          if [ -z "$author" ]; then echo 'Could not identify the comment token actor; no comment was changed.' >&2; exit 1; fi
-          id=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" --paginate --jq ".[] | select(.user.login == $author and (.body | contains(\"<!-- viberaven-check -->\"))) | .id" | tail -n 1)
-          if [ -n "$id" ]; then gh api --method PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -F body=@viberaven-check.md >/dev/null
-          else gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body-file viberaven-check.md; fi
-        elif [ "${{ steps.check.outputs.code }}" = "1" ]; then
-          gh api --method POST "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/comments" -F body=@viberaven-check.md >/dev/null || true
-        fi
-    - id: sarif
-      if: inputs.sarif == 'true'
-      shell: bash
-      env:
-        VR_VERSION: ${{ inputs.version }}
-      run: |
-        # SARIF needs viberaven 1.7.7 or later; an older pinned version skips the upload instead of failing.
-        if npx -y "viberaven@$VR_VERSION" check . --format sarif > viberaven.sarif 2>/dev/null || [ -s viberaven.sarif ]; then
-          node "$GITHUB_ACTION_PATH/scripts/prepare-code-scanning.mjs" viberaven.sarif viberaven-code-scanning.sarif && echo "ready=true" >> "$GITHUB_OUTPUT" || echo "ready=false" >> "$GITHUB_OUTPUT"
-        else
-          echo "ready=false" >> "$GITHUB_OUTPUT"
-        fi
-    - if: inputs.sarif == 'true' && steps.sarif.outputs.ready == 'true'
-      uses: github/codeql-action/upload-sarif@v3
+    - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
       continue-on-error: true
       with:
-        sarif_file: viberaven-code-scanning.sarif
+        node-version: 24
+        package-manager-cache: false
+    - id: scan
+      shell: bash
+      continue-on-error: true
+      env:
+        VR_TOKEN: ${{ github.token }}
+        VR_COMMENT: ${{ inputs.comment }}
+        VR_PROOF: ${{ inputs.proof }}
+        VR_SARIF: ${{ inputs.sarif }}
+      run: |
+        if ! command -v node >/dev/null; then
+          echo '::warning::VibeRaven needs Node.js 24. No verdict.'
+        else
+          node "$GITHUB_ACTION_PATH/src/index.mjs"
+        fi
+    - if: inputs.sarif == 'true' && steps.scan.outputs.sarif-file != ''
+      uses: github/codeql-action/upload-sarif@9e0d7b8d25671d64c341c19c0152d693099fb5ba # v4.35.5
+      continue-on-error: true
+      with:
+        sarif_file: ${{ steps.scan.outputs.sarif-file }}
         category: viberaven
-    - if: inputs.fail-on-blockers == 'true' && steps.check.outputs.code == '1'
+        wait-for-processing: false
+    - if: inputs.block-on-broken == 'true' && steps.scan.outputs.exit-code == '1'
       shell: bash
       run: exit 1

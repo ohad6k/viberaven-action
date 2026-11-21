@@ -1,35 +1,42 @@
 name: self-test
 on: [push, pull_request]
+permissions:
+  contents: read
 jobs:
-  clean:
+  test:
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      pull-requests: write
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v5
-      - id: vr
-        uses: ./
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          comment: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
-  finds-blockers:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v5
-      - name: Write a fixture app with known mistakes
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: node --test tests/action.test.mjs tests/proof.test.mjs
+      - name: Prepare an advisory static finding
         run: |
           mkdir -p supabase/migrations
-          echo '{"name":"fixture","dependencies":{"next":"15.0.0","@supabase/supabase-js":"2.45.0"}}' > package.json
-          printf 'NEXT_PUBLIC_SUPABASE_URL=https://x.supabase.co\nNEXT_PUBLIC_SUPABASE_SERVICE_ROLE_KEY=placeholder\n' > .env.example
-          echo 'create table public.profiles (id uuid primary key, email text);' > supabase/migrations/0001_init.sql
+          printf '%s\n' '{"name":"fixture","dependencies":{"@supabase/supabase-js":"2.45.0"}}' > package.json
+          printf '%s\n' 'create table public.profiles (id uuid primary key);' > supabase/migrations/0001_init.sql
       - id: vr
         uses: ./
         with:
           comment: 'false'
-      - name: Expect blockers
+          proof: 'false'
+          sarif: 'false'
+      - name: Verify composite outputs and advisory exit
+        env:
+          VR_EXIT: ${{ steps.vr.outputs.exit-code }}
+          VR_RAW_SARIF: ${{ steps.vr.outputs.sarif-raw }}
         run: |
-          echo "exit-code=${{ steps.vr.outputs.exit-code }}"
-          test "${{ steps.vr.outputs.exit-code }}" = "1"
-          grep -q rls_disabled viberaven-check.md
-          grep -q service_role_key_in_client_env viberaven-check.md
-          node -e "const s=JSON.parse(require('fs').readFileSync('viberaven.sarif','utf8')); const ids=s.runs[0].results.map(r=>r.ruleId); if(!ids.includes('rls_disabled')) process.exit(1)"
+          test "$VR_EXIT" = 0
+          node --input-type=module -e '
+            import assert from "node:assert/strict";
+            import { readFileSync } from "node:fs";
+            const sarif = JSON.parse(readFileSync(process.env.VR_RAW_SARIF, "utf8"));
+            assert.equal(sarif.version, "2.1.0");
+            assert(sarif.runs.some(run => run.results.some(result => result.ruleId === "rls_disabled")));
+          '

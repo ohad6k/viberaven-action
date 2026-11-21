@@ -1,0 +1,10 @@
+{
+  "rule": "Two successful credit requests must add two credits to the balance.",
+  "setup": "INSERT INTO public.accounts VALUES (1, 0)",
+  "requests": [
+    { "id": "Alice", "statements": ["SELECT public.credit(1)"] },
+    { "id": "Bob", "statements": ["SELECT public.credit(1)"] }
+  ],
+  "invariant": "SELECT sum(balance) IN (0, 2) FROM public.accounts",
+  "uncertain": false
+}

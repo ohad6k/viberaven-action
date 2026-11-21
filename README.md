@@ -1,67 +1,36 @@
-# VibeRaven Supabase launch check
+# VibeRaven Supabase Migration Check
 
-A GitHub Action for apps built with Lovable, Bolt, Cursor or Claude Code on Supabase and Vercel.
-It reads the repository on your own runner and flags what the agent left open:
+Catch lost updates in Supabase migration pull requests. VibeRaven replays the migrations in an isolated PostgreSQL runtime and tests two overlapping calls when it can infer a supported race. The PR comment gives the result, the order that broke it, and a fix.
 
-- tables created in migrations without row level security
-- policies like `using (true)` that let anyone read, update or delete every row
-- a service role or secret key behind `NEXT_PUBLIC_` / `VITE_` or in a `"use client"` file
-- `security definer` functions that `anon` can call
-- Stripe webhooks without a signature check, env var drift
+## Add it to your repo
 
-Advice, not a gate. Analysis runs on your runner. Enabled comments and code-scanning results are published to this repository on GitHub. It never connects to your database.
+Run the installer from the root of a GitHub repository with SQL in `supabase/migrations`.
 
-## Use it
+Preview it first with the same command plus `--dry-run`. The installer preserves an existing workflow at the target path.
 
-Have two Supabase migration PRs coming up? Try the [read-only migration review pilot](https://github.com/ohad6k/viberaven-action/issues/7).
-
-Lovable and Bolt push straight to `main`, so run it on pushes as well as pull requests:
-
-```yaml
-# .github/workflows/viberaven.yml
-name: VibeRaven
-on:
-  push:
-    branches: [main]
-  pull_request:
-permissions:
-  contents: write        # commit comments on pushes
-  pull-requests: write   # one updated comment per pull request
-  security-events: write # findings on the changed lines (code scanning)
-jobs:
-  check:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          fetch-depth: 0
-      - uses: ohad6k/viberaven-action@v1.1.2
+```sh
+npx -y viberaven init --ci
 ```
 
-On a pull request from this repository, each check updates the marked report from the same GitHub account or app, or creates a report if none exists. It skips comments on fork pull requests.
-On a push to `main` you get a commit comment only when there is a blocker, plus the job summary every time. If your host deploys on that same push (Vercel, Lovable, Bolt), the check runs alongside the deploy, not before it; use pull requests when you want the result before anything ships.
+Review and commit `.github/workflows/viberaven.yml`. This release needs npm `viberaven@1.13.0` and `ohad6k/viberaven-action@v1.13.0`. This workflow runs on migration SQL changes and skips docs-only PRs. It needs no database credentials or service. The Action sets up Node 24.
 
-Findings with source locations can appear in GitHub code scanning (SARIF), with fix guidance where available. General findings without a source location are listed in the job summary and preserved in the raw `viberaven.sarif` file on the runner. Code scanning requires repository support and `security-events: write`. If an upload fails, the job continues by default; check the upload step's processing result. Turn it off with `with: { sarif: 'false' }`.
+Same-repository PRs get one updated comment. Fork PRs get the job summary. A default run stays advisory and keeps proof and SARIF uploads off. It posts the brief result to GitHub when comments are enabled. The proof link opens the GitHub run; it does not create a public Proof Record.
 
-Use one SARIF publishing job with a consistent scan scope per workflow and branch. The Action currently uses the fixed `viberaven` category, so separate scopes can replace each other's alert state.
+## What it checks
 
-To fail the job on new blockers: `with: { fail-on-blockers: 'true' }`. To use that failure as a merge gate, require the workflow's status check in your repository rules.
+The static check reports repository findings. The race can infer two calls to a supported counter function in one changed SQL migration. It tests a synthetic row at read committed using the local postgres role. A held result covers that rule and those calls. For a custom rule, commit a reviewed `viberaven.race.json` with two requests and an invariant. When no spec or safe candidate is available, the Action attempts to load the migrations and reports that it could not run the race.
 
-## If a green job has no code-scanning results
+## Inputs
 
-An upload log containing `locationFromSarifResult: expected at least one location` can mean a general finding prevented GitHub from processing the report. Use `ohad6k/viberaven-action@v1.1.2`: it keeps general findings visible in the summary and prepares a separate file for located results. It does not invent source locations.
+| Input | Default | Effect |
+| --- | --- | --- |
+| `comment` | `true` | Update one comment on a same-repository PR. Uses `pull-requests: write`. |
+| `block-on-broken` | `false` | Fail the job only when the race reproduces a broken rule. |
+| `proof` | `false` | Upload a public Proof Record for a holding, reviewed spec on an eligible public same-repository PR. |
+| `sarif` | `false` | Upload located findings to GitHub code scanning where enabled. Add `security-events: write` to the job if choosing this input. |
 
-A successful job alone does not confirm an upload. The [SARIF verification run](https://github.com/ohad6k/viberaven-action/actions/runs/41923621531) completed GitHub processing for both zero-result and two-result analyses. This checks delivery; it does not prove the app is secure.
+The Action outputs `exit-code` (1 for a reproduced break, 0 otherwise) and `sarif-raw` (the runner-local file path when the static check completes). Read the summary for the difference between a passing race and a race that could not run.
 
-## What it can't see
+## Local proof
 
-It reads files. A policy changed by hand in the Supabase dashboard is invisible to it, and it reads views only from migrations (a view runs with its owner's rights unless created `with (security_invoker = true)`). Run this in the SQL editor too:
-
-```sql
-select schemaname, tablename from pg_tables
-where schemaname = 'public' and rowsecurity = false;
-```
-
-A clean result does not prove the app is secure. Same check locally: `npx -y viberaven@1.7.8 check`, or ask your coding agent to "check this with viberaven".
-
-More: https://viberaven.dev
+Run `node --test --test-concurrency=1 tests/*.test.mjs` from this directory with Node 24 and Git. The fixture creates a Git repository and uses the integrity-pinned 1.13.0 CLI and deep engine. A loopback Proof Record service and an in-memory GitHub API capture the exact comment that would be posted. The test asserts the broken-to-fixed update and the neutral incomplete case.

@@ -2,17 +2,15 @@
 
 Catch lost updates in Supabase migration pull requests. VibeRaven replays the migrations in an isolated PostgreSQL runtime and tests two overlapping calls when it can infer a supported race. The PR comment gives the result, the order that broke it, and a fix.
 
-## Add it to your repo
+## How to enable
 
-Run the installer from the root of a GitHub repository with SQL in `supabase/migrations`.
-
-Preview it first with the same command plus `--dry-run`. The installer preserves an existing workflow at the target path.
+From the root of a GitHub repository with `supabase/migrations`, run:
 
 ```sh
-npx -y viberaven init --ci
+npx -y viberaven@1.20.0 init --ci
 ```
 
-Review and commit `.github/workflows/viberaven.yml`. This release needs npm `viberaven@1.13.0` and `ohad6k/viberaven-action@v1.13.0`. This workflow runs on migration SQL changes and skips docs-only PRs. It needs no database credentials or service. The Action sets up Node 24.
+Add `--dry-run` to preview. In the generated `.github/workflows/viberaven.yml`, set the action reference to `ohad6k/viberaven-action@v1.20.0`, then review and commit it. Open a pull request that changes migration SQL and open the job summary. The Action sets up Node 24 and needs no database credentials or service.
 
 Same-repository PRs get one updated comment. Fork PRs get the job summary. A default run stays advisory and keeps proof and SARIF uploads off. It posts the brief result to GitHub when comments are enabled. The proof link opens the GitHub run; it does not create a public Proof Record.
 
@@ -33,4 +31,4 @@ The Action outputs `exit-code` (1 for a reproduced break, 0 otherwise) and `sari
 
 ## Local proof
 
-Run `node --test --test-concurrency=1 tests/*.test.mjs` from this directory with Node 24 and Git. The fixture creates a Git repository and uses the integrity-pinned 1.13.0 CLI and deep engine. A loopback Proof Record service and an in-memory GitHub API capture the exact comment that would be posted. The test asserts the broken-to-fixed update and the neutral incomplete case.
+Run `node --test --test-concurrency=1 tests/*.test.mjs` from this directory with Node 24 and Git. The fixture creates a Git repository and uses the integrity-pinned 1.20.0 CLI and deep engine. A loopback Proof Record service and an in-memory GitHub API capture the exact comment that would be posted. The test asserts the broken-to-fixed update and the neutral incomplete case.

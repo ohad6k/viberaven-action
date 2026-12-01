@@ -17,7 +17,7 @@ const id = 'pr_ABCDEFGHIJKL';
 const record = 'https://viberaven.dev/p/' + id;
 const prLine = 'Proven by VibeRaven, every order holds: ' + record;
 
-test('local runner: pinned CLI 1.20.0 produces broken, holds and no verdict on a fixture PR', { timeout: 480_000 }, async t => {
+test('local runner: pinned CLI 1.20.2 produces broken, holds and no verdict on a fixture PR', { timeout: 480_000 }, async t => {
   assert.match(process.version, /^v24\./, 'Run with Node.js 24');
   const dir = mkdtempSync(join(tmpdir(), 'vr-action-proof-'));
   t.after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 3 }));
@@ -137,7 +137,7 @@ test('local runner: pinned CLI 1.20.0 produces broken, holds and no verdict on a
   assert.equal(held.broken, 0);
   assert.equal(uploads.length, 1);
   const payload = uploads[0];
-  assert.equal(payload.tool_version, '1.20.0');
+  assert.equal(payload.tool_version, '1.20.2');
   assert.equal(payload.mode, 'deep');
   assert.equal(payload.verdict, 'holds');
   assert.equal(payload.repo_key, createHash('sha256').update('viberaven:proof-repo:v1\0' + repo).digest('hex'));

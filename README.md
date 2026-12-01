@@ -7,10 +7,10 @@ Catch lost updates in Supabase migration pull requests. VibeRaven replays the mi
 From the root of a GitHub repository with `supabase/migrations`, run:
 
 ```sh
-npx -y viberaven@1.20.0 init --ci
+npx -y viberaven@1.20.2 init --ci
 ```
 
-Add `--dry-run` to preview. In the generated `.github/workflows/viberaven.yml`, set the action reference to `ohad6k/viberaven-action@v1.20.0`, then review and commit it. Open a pull request that changes migration SQL and open the job summary. The Action sets up Node 24 and needs no database credentials or service.
+Add `--dry-run` to preview. In the generated `.github/workflows/viberaven.yml`, set the action reference to `ohad6k/viberaven-action@v1.20.2`, then review and commit it. Open a pull request that changes migration SQL and open the job summary. The Action sets up Node 24 and needs no database credentials or service.
 
 Same-repository PRs get one updated comment. Fork PRs get the job summary. A default run stays advisory and keeps proof and SARIF uploads off. It posts the brief result to GitHub when comments are enabled. The proof link opens the GitHub run; it does not create a public Proof Record.
 
@@ -31,4 +31,4 @@ The Action outputs `exit-code` (1 for a reproduced break, 0 otherwise) and `sari
 
 ## Local proof
 
-Run `node --test --test-concurrency=1 tests/*.test.mjs` from this directory with Node 24 and Git. The fixture creates a Git repository and uses the integrity-pinned 1.20.0 CLI and deep engine. A loopback Proof Record service and an in-memory GitHub API capture the exact comment that would be posted. The test asserts the broken-to-fixed update and the neutral incomplete case.
+Run `node --test --test-concurrency=1 tests/*.test.mjs` from this directory with Node 24 and Git. The fixture creates a Git repository and uses the integrity-pinned 1.20.2 CLI and deep engine. A loopback Proof Record service and an in-memory GitHub API capture the exact comment that would be posted. The test asserts the broken-to-fixed update and the neutral incomplete case.

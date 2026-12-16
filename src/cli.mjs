@@ -7,8 +7,8 @@ import { promisify } from 'node:util';
 
 const exec = promisify(execFile);
 const registry = 'https://registry.npmjs.org';
-const version = '1.20.2';
-const integrity = 'sha512-RmTyg75VxIaWG1cOviUzOf8uBuWisblbA6cxkxzXVaM8vziWkOL2RkWeoYljq3eoDiGS5YWaHTp4NPxIZvsT/Q==';
+const version = '2.0.0';
+const integrity = 'sha512-kBbcRUuxENTU42OO1UJHQYZk8YPKmcT05IJDnbMMy3U5es5PfyKC0hg+YAl/VeKrEbDcQZTEeidpG7vDWVlvEg==';
 const processKeys = new Set([
   'CI', 'GITHUB_ACTIONS', 'HOME', 'LANG', 'LC_ALL', 'LOCALAPPDATA',
   'PROGRAMFILES', 'SYSTEMROOT', 'TEMP', 'TMP', 'TMPDIR', 'USERPROFILE', 'WINDIR',

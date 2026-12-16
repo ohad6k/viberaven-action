@@ -145,7 +145,7 @@ export async function runAction(env, { install = installCli, fetch = globalThis.
           if (inferred) writeFileSync(specPath, JSON.stringify(inferred.spec) + '\n', { flag: 'wx' });
           const proofRequested = !inferred && pr.sameRepo && pr.public && env.VR_PROOF === 'true';
           const proof = proofRequested && await attempt(() => confirmPublicHead(pr, env, fetch));
-          const args = ['race', '--deep', '--spec', specPath, ...(proof ? ['--proof'] : []), '--json', '--quiet'];
+          const args = ['race', '--deep', '--spec', specPath, ...(proof ? ['--proof', '--yes'] : []), '--json', '--quiet'];
           const specBytes = await attempt(() => boundedRead(inferred ? specPath : join(workspace, spec), 64 * 1024));
           const result = await attempt(() => run(args));
           race = raceReport(result, proof, { specBytes, inferred: Boolean(inferred), readRecords: () => {

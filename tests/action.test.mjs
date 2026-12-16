@@ -101,7 +101,7 @@ test('advisory check publishes SARIF and deep race updates the same PR comment b
   assert.match(comments[0].body, /recorded\. \\<details\\> &#64;someone עברית/);
   assert.match(comments[0].body, /\*\*Fix:\*\*/);
   assert.doesNotMatch(comments[0].body, /ignored private source text/);
-  assert.deepEqual(command, [['check', '.', '--format', 'sarif'], ['race', '--deep', '--spec', 'viberaven.race.json', '--proof', '--json', '--quiet']]);
+  assert.deepEqual(command, [['check', '.', '--format', 'sarif'], ['race', '--deep', '--spec', 'viberaven.race.json', '--proof', '--yes', '--json', '--quiet']]);
   const outputs = readFileSync(env.GITHUB_OUTPUT, 'utf8');
   const file = /^sarif-file=(.+)$/m.exec(outputs)[1].trim();
   assert.equal(JSON.parse(readFileSync(file, 'utf8')).runs[0].results.length, 1);

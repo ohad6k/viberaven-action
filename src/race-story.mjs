@@ -62,6 +62,16 @@ function describe(sql) {
   return { kind: 'sql', text: 'runs ' + brief };
 }
 
+// Every read of this relation in the broken order returned no rows, so there was no row for FOR UPDATE to lock.
+function emptyReads(reads, read) {
+  const same = reads.filter(other => relationKey(other.target) === relationKey(read.target));
+  return same.length > 0 && same.every(other => other.rows === 0);
+}
+
+const phantom = table => 'The read on ' + table + ' returned no rows, so SELECT … FOR UPDATE would lock nothing and both requests pass the check. ' +
+  'Enforce the rule in ' + table + ' with a unique index or an exclusion constraint, or serialize the requests with ' +
+  'pg_advisory_xact_lock on the shared key (or by locking a parent row) before the read.';
+
 function hint(actions, sharedRelations, invariant) {
   const reads = actions.filter(action => action.kind === 'read');
   const writes = actions.filter(action => ['INSERT', 'UPDATE', 'DELETE'].includes(action.kind));
@@ -71,6 +81,7 @@ function hint(actions, sharedRelations, invariant) {
   if (staleRead) {
     const update = writes.find(action => action.kind === 'UPDATE' && relationKey(action.target) === relationKey(staleRead.target));
     const table = tableName(staleRead.target);
+    if (!update && !staleRead.count && emptyReads(reads, staleRead)) return { statement: storyText(staleRead.sql), guidance: phantom(table) };
     if (staleRead.count) return { statement: storyText(staleRead.sql), guidance:
       'Before counting rows in ' + table + ', lock the shared parent or quota row with SELECT … FOR UPDATE. Keep the count and write in that transaction.' };
     return { statement: storyText(update?.sql ?? staleRead.sql), guidance: update
@@ -81,6 +92,7 @@ function hint(actions, sharedRelations, invariant) {
   const precheck = reads.find(read => insert && overlaps(read, insert) && reads.some(other =>
     other.request === insert.request && other.position < insert.position && relationKey(other.target) === relationKey(read.target)) &&
     writes.some(other => other.request === read.request && other.kind === 'INSERT' && relationKey(other.target) === relationKey(insert.target)));
+  if (precheck && !precheck.count && emptyReads(reads, precheck)) return { statement: storyText(precheck.sql), guidance: phantom(tableName(precheck.target)) };
   if (precheck) return { statement: storyText(precheck.sql), guidance:
     (precheck.count ? 'Lock the shared parent or quota row' : 'Lock the shared row in ' + tableName(precheck.target)) +
     ' with SELECT … FOR UPDATE before the read, or reserve capacity with one conditional UPDATE. Keep the insert in that transaction.' };
@@ -120,7 +132,7 @@ export function formatRaceStory({ requests, events, committed, sharedRelations =
   const active = new Set();
   const steps = [];
   const actions = [];
-  for (const { request, statement, value, failed, commit } of events) {
+  for (const { request, statement, value, rows, failed, commit } of events) {
     if (commit !== undefined) {
       active.delete(request);
       if (typeof commit === 'boolean' && actions.length && actions.every(action => action.kind === 'call')) {
@@ -135,7 +147,7 @@ export function formatRaceStory({ requests, events, committed, sharedRelations =
     const timing = overlapping === undefined ? '' : ' while ' + label(overlapping) + '’s transaction is still open';
     const result = failed ? ' (failed)' : action.kind === 'read' && /^-?\d{1,18}$/.test(value ?? '') ? ' (returned ' + value + ')' : '';
     steps.push(label(request) + ' ' + action.text + timing + result + '.');
-    actions.push({ ...action, sql, request, position: actions.length });
+    actions.push({ ...action, sql, request, position: actions.length, ...(Number.isInteger(rows) && { rows }) });
     active.add(request);
   }
   const outcome = committed?.length === requests.length && committed.every(value => value === true)
@@ -146,6 +158,23 @@ export function formatRaceStory({ requests, events, committed, sharedRelations =
     outcome: outcome + evidenceText(finalRows),
     fix: hint(actions, sharedRelations, invariant),
   };
+}
+
+// Count the DataRows of a query that returned a row description; undefined for
+// any other response or malformed bytes.
+function rowsFromWire(hex) {
+  if (typeof hex !== 'string' || hex.length > 1 << 20 || !/^(?:[a-f0-9]{2})+$/i.test(hex)) return;
+  const wire = Buffer.from(hex, 'hex');
+  let described = false, rows = 0;
+  for (let offset = 0; offset + 5 <= wire.length;) {
+    const length = wire.readUInt32BE(offset + 1);
+    if (length < 4 || offset + 1 + length > wire.length) return;
+    if (wire[offset] === 84) described = true;
+    else if (wire[offset] === 68) rows++;
+    else if (wire[offset] === 69) return;
+    offset += 1 + length;
+  }
+  return described ? rows : undefined;
 }
 
 // Read a small text-mode Postgres DataRow. Arbitrary rows and protocol bytes
@@ -184,7 +213,7 @@ export function localRaceStory(spec, row, footprints = []) {
       events.push({ request: session, commit: row.committed?.[session] ?? null });
     } else if (!commit && (event === 'issue' || !trace.length)) {
       const result = completions.get(session + ':' + step);
-      events.push({ request: session, statement, value: integerFromWire(result?.wireHex),
+      events.push({ request: session, statement, value: integerFromWire(result?.wireHex), rows: rowsFromWire(result?.wireHex),
         failed: Boolean(result?.code || result?.codes?.length || result?.tag === 'ERROR' || result?.tag === 'ERR') });
     }
   }
